@@ -9,7 +9,7 @@ Feeds real Claude-hook JSON payloads to the hook and asserts the verdict:
 Run: python3 tests/test_hook.py   (or `make test`)
 Exit non-zero on any mismatch.
 """
-import json, os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, tempfile
 
 # Tier-A blocks only fire when the redirect target (jq/crudini) is installed; on a
 # clean machine the hook degrades to ADVISE. Don't fail BLOCK cases for that reason.
@@ -18,10 +18,19 @@ BLOCK_TOOLS_OK = bool(shutil.which("jq") and shutil.which("crudini"))
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                     "..", "claude", "hooks", "toolkit-nudge.py")
 
-def verdict(cmd, tool_name="Bash"):
+def run_hook(cmd, tool_name="Bash", env_extra=None):
+    """Invoke the hook; return the CompletedProcess. Telemetry is OFF by default so
+    the verdict suite never writes to the developer's real ~/.reflex; the telemetry
+    tests below opt back in with an explicit temp REFLEX_HOME."""
     payload = json.dumps({"tool_name": tool_name, "tool_input": {"command": cmd}})
-    r = subprocess.run([sys.executable, HOOK], input=payload,
-                       capture_output=True, text=True)
+    env = dict(os.environ, REFLEX_TELEMETRY="0")
+    if env_extra:
+        env.update(env_extra)
+    return subprocess.run([sys.executable, HOOK], input=payload,
+                          capture_output=True, text=True, env=env)
+
+def verdict(cmd, tool_name="Bash"):
+    r = run_hook(cmd, tool_name)
     if r.returncode != 0:
         return f"ERROR(exit {r.returncode}): {r.stderr.strip()[:80]}"
     out = r.stdout
@@ -93,6 +102,81 @@ CASES = [
     ("sort f | uniq",                     "PASS",   "sorted before uniq"),
 ]
 
+SCHEMA_KEYS = {"ts", "schema_version", "command_class", "decision",
+               "suggested_tool", "tool_available"}
+
+def telemetry_tests():
+    """Exercise the JSONL emitter: one well-formed event per decision, opt-out is
+    silent, and an unwritable REFLEX_HOME still returns the correct verdict (fail-open).
+    Returns a list of failure strings."""
+    fails = []
+
+    def events(cmd, env_extra):
+        d = tempfile.mkdtemp()
+        env = dict(env_extra); env["REFLEX_HOME"] = d
+        run_hook(cmd, env_extra=env)
+        path = os.path.join(d, "events.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path) as fh:
+            return [json.loads(ln) for ln in fh if ln.strip()]
+
+    on = {"REFLEX_TELEMETRY": "1"}
+
+    # 1. exactly one well-formed event per call, with the expected decision.
+    #    (blocks depend on jq/crudini being installed; skip decision-value assert if not.)
+    expect = [("grep token config.json", "block", "grep_on_json", "jq"),
+              ("grep token config.json # raw", "raw", "grep_on_json", "jq"),
+              ("ls -la", "allow", None, None),
+              ("ps aux | grep nginx", "advise", "ps_awk", "jc")]
+    for cmd, decision, cls, tool in expect:
+        evs = events(cmd, on)
+        if len(evs) != 1:
+            fails.append(f"telemetry: {cmd!r} produced {len(evs)} events, want 1")
+            continue
+        e = evs[0]
+        if set(e) != SCHEMA_KEYS:
+            fails.append(f"telemetry: {cmd!r} keys {set(e)} != {SCHEMA_KEYS}")
+        # block degrades to advise when jq/crudini absent — don't hard-assert then.
+        if decision in ("block", "raw") and not BLOCK_TOOLS_OK:
+            continue
+        if e["decision"] != decision:
+            fails.append(f"telemetry: {cmd!r} decision {e['decision']!r} != {decision!r}")
+        if e["command_class"] != cls:
+            fails.append(f"telemetry: {cmd!r} class {e['command_class']!r} != {cls!r}")
+        if e["suggested_tool"] != tool:
+            fails.append(f"telemetry: {cmd!r} tool {e['suggested_tool']!r} != {tool!r}")
+
+    # 2. opt-out (REFLEX_TELEMETRY=0) writes nothing.
+    if events("grep token config.json", {"REFLEX_TELEMETRY": "0"}):
+        fails.append("telemetry: REFLEX_TELEMETRY=0 still wrote an event")
+
+    # 3. fail-open: an unwritable REFLEX_HOME must not change the verdict or error.
+    ro = tempfile.mkdtemp(); os.chmod(ro, 0o500)
+    try:
+        r = run_hook("grep token config.json",
+                     env_extra={"REFLEX_TELEMETRY": "1", "REFLEX_HOME": os.path.join(ro, "x")})
+        if r.returncode != 0:
+            fails.append(f"telemetry: unwritable REFLEX_HOME errored (exit {r.returncode})")
+        expected_out = "BLOCK" if BLOCK_TOOLS_OK else "ADVISE"
+        got = ("BLOCK" if '"permissionDecision": "deny"' in r.stdout
+               else "ADVISE" if "additionalContext" in r.stdout else "PASS")
+        if got != expected_out:
+            fails.append(f"telemetry: fail-open verdict {got} != {expected_out}")
+    finally:
+        os.chmod(ro, 0o700)
+
+    # 4. deny stdout is unchanged by telemetry (byte-identical with it on vs off).
+    if BLOCK_TOOLS_OK:
+        d = tempfile.mkdtemp()
+        with_tel = run_hook("grep token config.json",
+                            env_extra={"REFLEX_TELEMETRY": "1", "REFLEX_HOME": d}).stdout
+        without = run_hook("grep token config.json").stdout  # telemetry off by default
+        if with_tel != without:
+            fails.append("telemetry: deny stdout differs with telemetry on vs off")
+
+    return fails
+
 def main():
     fails = []
     skipped = 0
@@ -109,12 +193,23 @@ def main():
         if not ok:
             fails.append((cmd, expected, got, note))
     print()
-    if fails:
-        print(f"{len(fails)}/{len(CASES)} FAILED:")
-        for cmd, exp, got, note in fails:
-            print(f"  - {note}: expected {exp}, got {got}\n      cmd: {cmd}")
+
+    tel_fails = telemetry_tests()
+    for tf in tel_fails:
+        print(f"  [FAIL] telemetry  {tf}")
+    if not tel_fails:
+        print("  [ok  ] telemetry  event schema / opt-out / fail-open / stdout-stable")
+    print()
+
+    if fails or tel_fails:
+        if fails:
+            print(f"{len(fails)}/{len(CASES)} verdict cases FAILED:")
+            for cmd, exp, got, note in fails:
+                print(f"  - {note}: expected {exp}, got {got}\n      cmd: {cmd}")
+        if tel_fails:
+            print(f"{len(tel_fails)} telemetry check(s) FAILED.")
         sys.exit(1)
-    print(f"all {len(CASES)} cases passed.")
+    print(f"all {len(CASES)} verdict cases + telemetry checks passed.")
 
 if __name__ == "__main__":
     main()

@@ -7,10 +7,10 @@
 ![mission](https://img.shields.io/badge/mission-agents_that_reach_for_the_right_tool-7d3cff)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-macOS_(Homebrew)-black)
-![tools](https://img.shields.io/badge/installs-14_sharp_tools-blue)
+![tools](https://img.shields.io/badge/installs-a_curated_CLI_toolkit-blue)
 ![agent](https://img.shields.io/badge/wires-Claude_Code-orange)
 
-[What & Why](#what--why) · [Philosophy](#philosophy) · [Quickstart](#quickstart) · [The Four Layers](#the-four-layers) · [Layout](#layout)
+[What & Why](#what--why) · [Philosophy](#philosophy) · [Measurement](#measurement) · [Quickstart](#quickstart) · [The Four Layers](#the-four-layers) · [Layout](#layout)
 
 </div>
 
@@ -26,16 +26,20 @@ It knows `dwdiff` exists, and still drowns you in line-noise from raw `diff`. Th
 read the man pages — but at decision time, the muscle memory is `grep`/`sed`/`awk` and a
 fistful of `Edit` calls.
 
+*(These are the failure modes the tools are designed to prevent. Whether they net-reduce
+tokens or errors in practice is a **hypothesis we are still measuring** — see
+[Measurement](#measurement).)*
+
 `Reflex` fixes the habit, not just the toolbox. It does two things:
 
-1. **Installs a tight core of 14 agent-friendly CLI tools** — headless, scriptable,
-   deterministic, machine-parseable. The exact traits that made them awkward for a human at a
-   live terminal are the traits an agent wants. No kitchen sink; these are the ones that earn
-   their place.
+1. **Installs a tight, curated core of agent-friendly CLI tools** (**12 Homebrew/pipx
+   packages, 13 commands** — run `tools/toolcount.sh`) — headless, scriptable, deterministic,
+   machine-parseable. The exact traits that made them awkward for a human at a live terminal
+   are the traits an agent wants. No kitchen sink; these are the ones that earn their place.
 2. **Wires the agent (Claude Code) to actually lean on them** — through a deterministic hook,
    an always-in-context preference table, a recalled memory, and an on-demand skill.
 
-That's the whole product: a curated core plus the wiring that makes the agent use it. The 14
+That's the whole product: a curated core plus the wiring that makes the agent use it. These
 were chosen from a much larger survey of candidate tools — only the ones that earned their
 place on an agent's PATH are installed here.
 
@@ -54,6 +58,17 @@ wiring without tools is a nag. You need both.
 
 > These are aids, not laws. When the boring tool is genuinely clearer for a one-off, the
 > agent still uses it. The goal is better defaults, not new dogma.
+
+## Measurement
+
+Reflex's mechanism is verified: the hook deterministically blocks the named wrong idioms and
+re-routes the agent (see `tests/test_hook.py`). Its *efficiency* — fewer tokens, fewer tool
+calls, higher first-try correctness — is a **hypothesis, not a measured result**. We ship
+local telemetry (`~/.reflex/events.jsonl`, opt-out) so a with/without benchmark can produce
+and audit the number before it is claimed. Until that benchmark is published, treat efficiency
+claims as unproven.
+
+Rule for future copy: treat every comparative claim (faster / cheaper / more correct / beats / inferior) as an unproven hypothesis until a published benchmark cites a number.
 
 ## Quickstart
 
@@ -80,7 +95,15 @@ Target a non-default config dir: `CLAUDE_HOME=/path/to/.claude make claude`.
 `jc` · `jq` · `gron` · `dwdiff` · `sem` (GNU parallel) · `augtool` (augeas) · `hxselect`
 (html-xml-utils) · `unbuffer`/`expect` · `gstdbuf` (coreutils) · `crudini` (pipx) ·
 `datamash` · `tmux`, plus system `lsof`/`ed`. All verified on macOS 27. See
-[`tools/install-tools.sh`](tools/install-tools.sh).
+[`tools/install-tools.sh`](tools/install-tools.sh). The tool list and its count
+(**12 packages / 13 commands**) are generated from [`tools/manifest.tsv`](tools/manifest.tsv)
+— run `tools/toolcount.sh` to reproduce every number here.
+
+**Telemetry (local-only, opt-out):** the hook appends one JSON line per Bash decision to
+`~/.reflex/events.jsonl` — only the decision class (`block`/`advise`/`raw`/`allow`), the
+suggested tool, and whether it was on PATH. **No command text, arguments, cwd, or env is ever
+recorded**, so the file is safe to share. It is never transmitted anywhere. Opt out with
+`REFLEX_TELEMETRY=0`; relocate the directory with `REFLEX_HOME=/path`.
 
 `jq` is the keystone — `jc` and `gron` both pipe into it — so the installer ensures it rather
 than assuming it's present.

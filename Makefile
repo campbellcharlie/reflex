@@ -13,12 +13,13 @@ tools:
 claude:
 	./claude/install-claude.sh
 
-# Run the hook test suite (allow/deny/advise + false-positive cases)
+# Run the hook test suite (allow/deny/advise + false-positive cases) + count/copy lint
 test:
 	@python3 tests/test_hook.py
+	@python3 tests/test_toolcount.py
 
-# Show which toolkit commands are on PATH
+# Show which toolkit commands are on PATH (command list from tools/manifest.tsv)
 verify:
-	@for t in jc jq gron dwdiff sem augtool hxselect unbuffer gstdbuf crudini datamash expect tmux lsof ed; do \
+	@for t in $$(./tools/toolcount.sh verify); do \
 		printf "  %-9s %s\n" "$$t" "$$(command -v $$t 2>/dev/null || echo MISSING)"; \
 	done

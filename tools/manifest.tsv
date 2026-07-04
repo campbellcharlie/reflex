@@ -1,0 +1,20 @@
+# Single source of truth for the reflex CLI toolkit.
+# One row per command the toolkit actually uses. Columns are tab-separated.
+# source   package         command
+# `tools/toolcount.sh` derives every count/list the installer, Makefile, and docs need
+# from this file, so no tool count is ever hand-typed. Add a row = it counts everywhere.
+brew	jc	jc
+brew	jq	jq
+brew	gron	gron
+brew	dwdiff	dwdiff
+brew	parallel	sem
+brew	augeas	augtool
+brew	html-xml-utils	hxselect
+brew	expect	expect
+brew	expect	unbuffer
+brew	coreutils	gstdbuf
+brew	datamash	datamash
+brew	tmux	tmux
+pipx	crudini	crudini
+system	-	lsof
+system	-	ed

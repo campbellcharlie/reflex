@@ -1,11 +1,11 @@
 ---
 name: toolkit
-description: A curated agent CLI toolkit — reach for these headless, deterministic, machine-parseable tools instead of defaulting to grep/sed/awk/jq-scraping or many Edit calls. Use when a task involves parsing command output, querying JSON/HTML/CSV, editing config files, diffing noisy output, driving interactive prompts, orchestrating parallel jobs, or scripted multi-edits. macOS box; tools installed & verified.
+description: A curated agent CLI toolkit — reach for these headless, deterministic, machine-parseable tools instead of defaulting to line-tool scraping of structured data or many Edit calls. Use when a task involves parsing command output, querying JSON/HTML/CSV, editing config files, diffing noisy output, driving interactive prompts, orchestrating parallel jobs, or scripted multi-edits. macOS box; tools installed & verified.
 ---
 
 # Agent CLI toolkit
 
-Long-lived, agent-friendly CLI tools that beat the usual reflexes. Prefer the **right** column. A PreToolUse hook (`~/.claude/hooks/toolkit-nudge.py`) blocks the high-confidence wrong idioms (grep/sed/awk on a `.json` file, `sed -i` on a config file) and advises on the fuzzier ones; append `# raw` to a command to override a block.
+Long-lived, agent-friendly CLI tools that target the usual wrong reflexes (grep/sed/awk-on-structured-data, many-Edit mechanical changes). Prefer the **right** column. A PreToolUse hook (`~/.claude/hooks/toolkit-nudge.py`) blocks the high-confidence wrong idioms (grep/sed/awk on a `.json` file, `sed -i` on a config file) and advises on the fuzzier ones; append `# raw` to a command to override a block.
 
 ## When you'd reach for… → use instead
 
@@ -57,6 +57,7 @@ The mistakes worth preventing:
   here-strings (`grep p f <<< x.json`), and process substitution aren't modeled. Append `# raw`
   to consciously bypass a block.
 - These are aids, not laws — a simple `grep` for a quick one-off is fine. On non-macOS machines some are absent; fall back silently.
+- **Telemetry is local-only and opt-out.** The hook appends one JSON line per Bash decision to `~/.reflex/events.jsonl` — decision class only (block/advise/raw/allow), suggested tool, and PATH availability. No command text, args, cwd, or env is logged, and nothing is transmitted. Disable with `REFLEX_TELEMETRY=0`; relocate with `REFLEX_HOME`.
 - **Installed by the toolkit (brew/pipx):** jq, jc, gron, dwdiff, sem, augtool, hxselect, expect, unbuffer, gstdbuf, crudini, datamash, tmux.
 - **Stock macOS system tools it leans on (already on PATH):** fuser, ed, ex, script, screen.
 - **Not installed — extra step if a task needs it:** real `pup` for HTML (brew `pup` is the unrelated Datadog CLI; use `hxselect`, or `go install github.com/ericchiang/pup@latest`). Situational `brew install` away: `cscope`/`global` (C code navigation), `cflow` (call graph), `pdfgrep` (search PDFs), `tre` (`tre-agrep` fuzzy match), `task-spooler` (`tsp` job queue).

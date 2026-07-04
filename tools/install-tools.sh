@@ -13,7 +13,10 @@ fi
 #       anytime (capture-pane -p); not a macOS default. macOS ships /usr/bin/screen as a
 #       weaker zero-install fallback.
 # jq is the keystone consumer: jc and gron both pipe into it. Ensure it's present.
-BREW=(jc jq gron dwdiff parallel augeas html-xml-utils expect coreutils datamash tmux)
+# The formula/command lists come from tools/manifest.tsv (single source of truth) via
+# tools/toolcount.sh, so this installer can never drift from the docs or verify loop.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+read -r -a BREW <<< "$("$HERE/toolcount.sh" brew)"
 
 need=()
 for p in "${BREW[@]}"; do
@@ -26,17 +29,19 @@ else
   echo "All brew formulae already present."
 fi
 
-if ! command -v crudini >/dev/null 2>&1; then
-  if command -v pipx >/dev/null 2>&1; then
-    pipx install crudini
-  else
-    echo "pipx not found — run: brew install pipx && pipx install crudini"
+for pkg in $("$HERE/toolcount.sh" pipx); do
+  if ! command -v "$pkg" >/dev/null 2>&1; then
+    if command -v pipx >/dev/null 2>&1; then
+      pipx install "$pkg"
+    else
+      echo "pipx not found — run: brew install pipx && pipx install $pkg"
+    fi
   fi
-fi
+done
 
 echo
 echo "Verification:"
-for t in jc jq gron dwdiff sem augtool hxselect unbuffer gstdbuf crudini datamash expect tmux lsof ed; do
+for t in $("$HERE/toolcount.sh" verify); do
   printf "  %-9s %s\n" "$t" "$(command -v "$t" 2>/dev/null || echo MISSING)"
 done
 
